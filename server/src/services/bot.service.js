@@ -17,7 +17,7 @@ const fail = (code, message, status = 400) => {
 };
 
 /** "PAYMENTS DEPT", "payments_dept" and "Payments  Dept" all reduce to the same thing. */
-const squash = (s) =>
+export const squash = (s) =>
   String(s || '')
     .toLowerCase()
     .replace(/[\s_-]+/g, '');

@@ -18,6 +18,8 @@ import { createPushRoutes } from './routes/push.routes.js';
 import { createCallRoutes } from './routes/calls.routes.js';
 import { createBotRoutes } from './routes/bot.routes.js';
 import { requireBotKey } from './middleware/botKey.js';
+import { requireReaderKey } from './middleware/readerKey.js';
+import { createReaderRoutes } from './routes/reader.routes.js';
 import { createCrmEvents } from './services/crmEvents.service.js';
 import { createPresence } from './services/presence/registry.js';
 import { createNotifier } from './services/notifications/notifier.js';
@@ -66,6 +68,13 @@ export function createApp({
       ],
     }),
     createBotRoutes({ db, emit, notifier }),
+  );
+  // Nova reads alert channels (Credit Report Lenders, ESCALATION, ...) to answer staff on
+  // Telegram. Its own key, GET only, and only the channels in CHAT_READER_CHANNELS.
+  app.use(
+    '/api/chat/reader',
+    requireReaderKey({ key: config.readerChannels?.length ? config.readerKey : '' }),
+    createReaderRoutes({ db, channelNames: config.readerChannels || [] }),
   );
   // Auth is scoped to the prefixes that exist, so an unknown /api/chat path
   // is a 404 rather than a 401 that hides whether the route exists.
