@@ -34,6 +34,12 @@ export function loadConfig(env = process.env) {
     // The CRM's Debt Agent, posting as its own account in the debt group. Unset = off.
     debtAgentKey: env.CHAT_DEBT_AGENT_KEY || '',
     debtAgentUserId: parseInt(env.CHAT_DEBT_AGENT_USER_ID || '0', 10) || 0,
+    // Read-only access for Nova (the Hermes bot) to a fixed list of channels, by name. Unset = off.
+    readerKey: env.CHAT_READER_KEY || '',
+    readerChannels: String(env.CHAT_READER_CHANNELS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
     complianceEventSecret: env.COMPLIANCE_CHAT_WEBHOOK_SECRET || '',
     // The pages allowed to show the chat in a frame (the CRM). Empty: only the chat itself.
     frameAncestors:
