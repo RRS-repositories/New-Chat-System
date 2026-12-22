@@ -50,11 +50,17 @@ const config = {
     CHAT_STUN_URLS: process.env.CHAT_STUN_URLS ?? '', // same machine: host candidates are enough
     CHAT_TURN_URLS: process.env.CHAT_TURN_URLS || '',
     CHAT_TURN_SECRET: process.env.CHAT_TURN_SECRET || '',
+    // Live call notes: off here unless a key is given (OLLAMA_API_KEY=… node server/dev/local.mjs).
+    OLLAMA_URL: process.env.OLLAMA_URL || '',
+    OLLAMA_API_KEY: process.env.OLLAMA_API_KEY || '',
+    CHAT_NOTES_MODEL: process.env.CHAT_NOTES_MODEL || '',
   }),
   port: PORT,
   redisUrl: '',
   uploadsDir: mkdtempSync(path.join(tmpdir(), 'chat-local-uploads-')),
 };
+// The browser check for notes cannot wait a minute for each summary.
+if (process.env.NOTES_EVERY_MS) config.notes = { ...config.notes, everyMs: Number(process.env.NOTES_EVERY_MS) };
 
 // Stand-in for the CRM: POST /api/auth/login (any seeded, active person + the local password) and
 // PUT /api/users/:id/password (Management or IT set a password; it only checks the length here).

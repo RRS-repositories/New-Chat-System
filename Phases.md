@@ -207,6 +207,22 @@ The CRM decides what a press or reply means; only an owner's changes anything.
 
 ---
 
+## Phase 11 — Live call notes and full-screen share controls ▶ (built on the developer's PC 22 December 2026; not deployed)
+
+The owner asked (22 Dec 2026) for Google Meet-style notes in calls, using Gemma 4, and for Mute and the
+people in the call to stay in view in full-screen share.
+
+| Part | What | State |
+|---|---|---|
+| 1 | Take notes: anyone in the call switches it on; everyone sees NOTES and is told | ✅ built |
+| 2 | Each person's own speech becomes text in their browser (only while unmuted); live transcript for everyone | ✅ built |
+| 3 | Summary, action items, decisions and key points from Gemma 4 about once a minute | ✅ built |
+| 4 | When notes stop or the call ends: the notes posted in the conversation, transcript attached | ✅ built |
+| 5 | Full screen fills the monitor with the whole call screen (shared screen, people strip, dock) | ✅ built |
+
+**To deploy (on the owner's word):** add `OLLAMA_URL` and `OLLAMA_API_KEY` (same values as the CRM's)
+to `/opt/chat/.env`, then run the deploy script (it restarts the chat). No database change.
+
 ## Later — only on the owner's word 🔒
 
 | Item | Note |
