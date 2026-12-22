@@ -32,6 +32,19 @@ export function recognitionMaker(w: any = globalThis): Make | null {
 export const canDictate = (w: any = globalThis) => recognitionMaker(w) !== null;
 
 export const DICTATION_MAX_MS = 10 * 60_000;
+
+/**
+ * The browser listens for one recognizer at a time: starting a second one stops the first. Voice typing
+ * in the message box comes first; background listening (a call's live notes) steps aside while it runs.
+ */
+let foregroundListening = 0;
+const foregroundWatchers = new Set<(busy: boolean) => void>();
+/** Tells `watch` whenever voice typing starts or ends. Returns the way to stop watching. */
+export function watchForegroundDictation(watch: (busy: boolean) => void): () => void {
+  foregroundWatchers.add(watch);
+  return () => foregroundWatchers.delete(watch);
+}
+export const foregroundDictationBusy = () => foregroundListening > 0;
 export const DICTATION_LANG = 'en-GB';
 
 export type DictationHandlers = {
@@ -49,14 +62,38 @@ export class Dictation {
   private readonly make: Make | null;
   private readonly on: DictationHandlers;
   private readonly now: () => number;
+  private readonly maxMs: number;
+  private counted = false;
 
+  /**
+   * `maxMs`: the ceiling on one go (Infinity for a call's live notes, which listen for the whole call).
+   * `background`: steps aside for voice typing (see watchForegroundDictation).
+   */
   constructor(
     on: DictationHandlers,
-    { make = recognitionMaker(), now = Date.now }: { make?: Make | null; now?: () => number } = {},
+    {
+      make = recognitionMaker(),
+      now = Date.now,
+      maxMs = DICTATION_MAX_MS,
+      background = false,
+    }: { make?: Make | null; now?: () => number; maxMs?: number; background?: boolean } = {},
   ) {
-    this.on = on;
+    this.on = background
+      ? on
+      : {
+          ...on,
+          onListening: (listening) => {
+            if (listening !== this.counted) {
+              this.counted = listening;
+              foregroundListening += listening ? 1 : -1;
+              for (const watch of foregroundWatchers) watch(foregroundListening > 0);
+            }
+            on.onListening(listening);
+          },
+        };
     this.make = make;
     this.now = now;
+    this.maxMs = maxMs;
   }
 
   /** True from start() until the person stops it, it hits the ceiling, or a problem ends it. */
@@ -109,7 +146,7 @@ export class Dictation {
       if (this.rec !== rec) return;
       this.rec = null;
       this.on.onText(null, ''); // whatever was still being guessed is gone with the session
-      if (this.wanted && this.now() - this.startedAt < DICTATION_MAX_MS) {
+      if (this.wanted && this.now() - this.startedAt < this.maxMs) {
         this.restarts++;
         this.spin(lang);
         return;

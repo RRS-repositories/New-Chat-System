@@ -18,7 +18,7 @@ If a rule here and an instruction from the owner disagree, the owner's latest in
 ## 2. Product boundaries
 
 1. The chat runs **only on chat2**. Never add it to the CRM until the owner says so.
-2. **No paid services.** Self-hosted or free only.
+2. **No paid services.** Self-hosted or free only. One exception, the owner's decision of 22 Dec 2026: live call notes are summarised by Gemma 4 on the CRM's existing Ollama account (no new account or subscription).
 3. **No camera video.** Calls are voice and screen share.
 4. Calls stay **decentralised**: audio and screen go browser to browser, never through our server.
 5. Keep it **minimal and lightweight**. Prefer removing to adding.

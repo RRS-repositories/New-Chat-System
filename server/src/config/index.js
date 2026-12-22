@@ -88,5 +88,15 @@ export function loadConfig(env = process.env) {
     mailFrom: env.MAIL_FROM || '',
     mailFromName: env.MAIL_FROM_NAME || '',
     publicUrl: (env.CHAT_PUBLIC_URL || 'https://chat2.rowanroseclaims.co.uk').replace(/\/$/, ''),
+    // Live call notes: speech is turned into text in each browser; the summary is made by a model on
+    // Ollama (the owner chose Gemma 4 on the CRM's Ollama account, 22 Dec 2026). No key, or
+    // CHAT_CALL_NOTES=false: the Notes button is not offered.
+    notes: {
+      enabled: env.CHAT_CALL_NOTES !== 'false',
+      ollamaUrl: env.OLLAMA_URL || 'https://ollama.com',
+      ollamaKey: env.OLLAMA_API_KEY || '',
+      model: env.CHAT_NOTES_MODEL || 'gemma4:31b',
+      everyMs: 60_000,
+    },
   };
 }

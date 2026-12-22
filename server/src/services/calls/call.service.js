@@ -1,6 +1,6 @@
 /**
  * Call state and lifecycle (ring timeout, join/leave, screen share, signalling routing).
- * createCallService({ db, emit, notifier, config, socketsOfUser, now, timers })
+ * createCallService({ db, emit, notifier, config, socketsOfUser, now, timers, summariser })
  *
  * The database holds the calls and their participants; this process additionally keeps,
  * per live call, which socket ("device") each participant joined on — signalling goes to
@@ -13,6 +13,8 @@ import { createCallBoard } from './call.board.js';
 import { createCallBreakouts } from './call.breakouts.js';
 import { createCallExtras } from './call.extras.js';
 import { createCallInvites } from './call.invites.js';
+import { createCallNotes } from './call.notes.js';
+import { postCallNotes } from './notes.post.js';
 import { createHostControls, REMOVED_MESSAGE } from './host.controls.js';
 import { getChannel, isMember, listMembers } from '../../models/channels.model.js';
 import { createMessage } from '../../models/messages.model.js';
@@ -46,6 +48,7 @@ export function createCallService({
   socketsOfUser = null,
   now = Date.now,
   timers = { setTimeout, clearTimeout },
+  summariser = null,
 } = {}) {
   const ringMs = num(config.callRingMs, 30_000);
   const maxParticipants = num(config.callMaxParticipants, 8);
@@ -168,6 +171,7 @@ export function createCallService({
     graceTimers.delete(key);
   };
   function forget(callId) {
+    notes.close(callId); // before the devices go: lines still on their way are taken, then the notes are posted
     disarm(ringTimers.get(callId));
     ringTimers.delete(callId);
     for (const userId of devices.get(callId)?.keys() || []) clearGrace(callId, userId);
@@ -277,6 +281,21 @@ export function createCallService({
   });
   // Reactions and raised hands (see call.extras.js).
   const extras = createCallExtras({ devices, toCall, now });
+  // Live call notes (see call.notes.js): posted into the conversation when they end.
+  const notes = createCallNotes({
+    devices,
+    toCall,
+    toSocket,
+    now,
+    arm,
+    disarm,
+    summariser: config.notes?.enabled === false ? null : summariser,
+    everyMs: num(config.notes?.everyMs, 60_000),
+    graceMs: num(config.notes?.graceMs, 3000),
+    isPaused: (callId) => breakouts.isActive(callId),
+    namesOf: async (callId) => new Map((await listParticipants(db, callId)).map((p) => [p.userId, p.userName])),
+    onFinished: (record) => postCallNotes({ db, uploadsDir: config.uploadsDir, toChannel }, record),
+  });
   // Breakout groups (see call.breakouts.js). While they are open the whiteboard and screen sharing wait.
   const breakouts = createCallBreakouts({ devices, toCall });
   // The shared whiteboard (see call.board.js).
@@ -407,6 +426,7 @@ export function createCallService({
           call = await createCall(db, { channelId, initiatedBy: user.id, at: at() });
         }
         devices.set(call.id, (devices.get(call.id) || new Map()).set(user.id, socketId));
+        void notes.sync({ callId: call.id, userId: user.id, socketId }); // a call's notes state, on its new device
       } finally {
         const n = (pendingStarts.get(channelId) || 1) - 1;
         if (n > 0) pendingStarts.set(channelId, n);
@@ -469,6 +489,7 @@ export function createCallService({
         clearGrace(callId, user.id);
         if (!devices.has(callId)) devices.set(callId, new Map());
         devices.get(callId).set(user.id, socketId);
+        void notes.sync({ callId, userId: user.id, socketId }); // joined or re-joined (after a reconnect): where the notes are
         // Same guard as start: a socket that closed while we awaited gets the normal grace leave.
         if (!ownsSocket(user.id, socketId)) scheduleGrace(callId, user.id, socketId);
         if (call.status === 'ringing' && (already ? current.length : current.length + 1) >= 2) {
@@ -525,6 +546,11 @@ export function createCallService({
       }),
     endBreakouts: ({ callId, userId, socketId }) =>
       asBreakoutHost(callId, userId, socketId, (_call, who) => breakouts.end(who)),
+
+    /** Live notes on/off, a person's own sentences, and catching up after joining: from call devices only. */
+    setNotes: (args) => notes.set(args),
+    addNoteLines: (args) => notes.addLines(args),
+    syncNotes: (args) => notes.sync(args),
 
     /** The host's "recording started / stopped", told to everyone in the call. */
     async setRecording({ callId, userId, socketId, on }) {
