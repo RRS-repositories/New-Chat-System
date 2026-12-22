@@ -161,3 +161,25 @@ test('recognitionMaker finds the class under either name; canDictate says whethe
   assert.equal(canDictate({ webkitSpeechRecognition: FakeRecognition }), true);
   assert.ok(recognitionMaker({ SpeechRecognition: FakeRecognition })!() instanceof FakeRecognition);
 });
+
+test('maxMs Infinity: listening keeps starting again for a whole call', () => {
+  let t = 0;
+  const made: FakeRecognition[] = [];
+  const d = new Dictation(
+    { onText: () => {}, onListening: () => {}, onProblem: () => {} },
+    {
+      make: () => {
+        const r = new FakeRecognition();
+        made.push(r);
+        return r;
+      },
+      now: () => t,
+      maxMs: Infinity,
+    },
+  );
+  d.start();
+  t = 5 * DICTATION_MAX_MS;
+  made[0].onend?.(); // the browser stops by itself after hours: started again
+  assert.equal(made.length, 2);
+  assert.equal(d.listening, true);
+});

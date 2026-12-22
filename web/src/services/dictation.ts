@@ -49,14 +49,21 @@ export class Dictation {
   private readonly make: Make | null;
   private readonly on: DictationHandlers;
   private readonly now: () => number;
+  private readonly maxMs: number;
 
+  /** `maxMs`: the ceiling on one go (Infinity for a call's live notes, which listen for the whole call). */
   constructor(
     on: DictationHandlers,
-    { make = recognitionMaker(), now = Date.now }: { make?: Make | null; now?: () => number } = {},
+    {
+      make = recognitionMaker(),
+      now = Date.now,
+      maxMs = DICTATION_MAX_MS,
+    }: { make?: Make | null; now?: () => number; maxMs?: number } = {},
   ) {
     this.on = on;
     this.make = make;
     this.now = now;
+    this.maxMs = maxMs;
   }
 
   /** True from start() until the person stops it, it hits the ceiling, or a problem ends it. */
@@ -109,7 +116,7 @@ export class Dictation {
       if (this.rec !== rec) return;
       this.rec = null;
       this.on.onText(null, ''); // whatever was still being guessed is gone with the session
-      if (this.wanted && this.now() - this.startedAt < DICTATION_MAX_MS) {
+      if (this.wanted && this.now() - this.startedAt < this.maxMs) {
         this.restarts++;
         this.spin(lang);
         return;
