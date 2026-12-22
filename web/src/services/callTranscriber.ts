@@ -6,7 +6,14 @@
  * It listens only while `setActive(true)` — the notes are on, this tab is in the call and the person
  * is not muted. Words the browser is still guessing are never sent; only settled sentences.
  */
-import { DICTATION_LANG, Dictation, recognitionMaker, type Recognition } from './dictation.ts';
+import {
+  DICTATION_LANG,
+  Dictation,
+  foregroundDictationBusy,
+  recognitionMaker,
+  watchForegroundDictation,
+  type Recognition,
+} from './dictation.ts';
 import { dictationProblem } from '../utils/speechText.ts';
 
 export type SpokenLine = { text: string; at: number };
@@ -35,6 +42,10 @@ export class CallTranscriber {
   private readonly retryMs: number;
   private readonly onProblem: (message: string) => void;
   private active = false;
+  /** Voice typing in the message box is running: listening waits for it. */
+  private yielding = foregroundDictationBusy();
+  private listening = false;
+  private readonly unwatch: () => void;
   private dictation: Dictation | null = null;
   private queue: SpokenLine[] = [];
   private flushTimer: any = null;
@@ -51,6 +62,10 @@ export class CallTranscriber {
     this.flushMs = options.flushMs ?? 2000;
     this.retryMs = options.retryMs ?? 5000;
     this.onProblem = options.onProblem ?? (() => {});
+    this.unwatch = watchForegroundDictation((busy) => {
+      this.yielding = busy;
+      this.update();
+    });
   }
 
   get supported(): boolean {
@@ -60,12 +75,20 @@ export class CallTranscriber {
   setActive(active: boolean): void {
     if (active === this.active) return;
     this.active = active;
-    if (active) this.listen();
-    else this.quiet();
+    this.update();
   }
 
   dispose(): void {
     this.setActive(false);
+    this.unwatch();
+  }
+
+  private update() {
+    const listen = this.active && !this.yielding;
+    if (listen === this.listening) return;
+    this.listening = listen;
+    if (listen) this.listen();
+    else this.quiet();
   }
 
   private listen() {
@@ -83,11 +106,11 @@ export class CallTranscriber {
           if (this.dictation !== dictation) return;
           this.onProblem(message);
           this.dictation = null;
-          if (this.active && !FINAL_PROBLEMS.has(message))
-            this.retryTimer = this.timers.setTimeout(() => this.active && this.listen(), this.retryMs);
+          if (this.listening && !FINAL_PROBLEMS.has(message))
+            this.retryTimer = this.timers.setTimeout(() => this.listening && this.listen(), this.retryMs);
         },
       },
-      { make: this.make, now: this.now, maxMs: Infinity },
+      { make: this.make, now: this.now, maxMs: Infinity, background: true },
     );
     this.dictation = dictation;
     dictation.start(DICTATION_LANG);

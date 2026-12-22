@@ -198,6 +198,11 @@ export function CallScreen() {
   namesRef.current = Object.fromEntries(everyone.map((p) => [p.userId, p.userName]));
   const remoteSharing = others.some((p) => p.screenTrack && p.state !== 'lost');
 
+  // The only way out of full screen on the page is the button on the shared screen: when the share
+  // ends, full screen ends with it.
+  useEffect(() => {
+    if (!remoteSharing && isFullScreen(screenRef.current)) toggleFullScreen(screenRef.current);
+  }, [remoteSharing]);
   // Someone else draws while this person's board is closed: offer to open it.
   useEffect(() => whiteboard.onRemote((userId) => !boardOpenRef.current && setDrawingBy(userId)), [whiteboard]);
   // A shared screen takes the stage: the board closes here (the drawing is kept).

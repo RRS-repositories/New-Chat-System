@@ -7,6 +7,9 @@
  * and only when something new was said, the summariser makes notes from the transcript and the
  * call is told. When the notes are switched off or the call ends, a last summary is made and the
  * whole thing is handed to `onFinished` exactly once (it posts the notes into the conversation).
+ * The hand-over waits `graceMs` first, so the sentences each browser still had queued (it sends every
+ * couple of seconds) are not lost. While breakout groups are open (`isPaused`) nothing is written down:
+ * the groups cannot hear each other, so they must not read each other either.
  *
  * Nothing here may break a call: every failure is logged and answered with false.
  */
@@ -26,6 +29,8 @@ export function createCallNotes({
   namesOf,
   onFinished,
   everyMs = 60_000,
+  graceMs = 3000,
+  isPaused = () => false,
   log = (what, e) => console.error(`[chat] call notes: ${what}`, e?.message || e),
 }) {
   const calls = new Map(); // callId -> { on, by, since, lines, notes, dirty, inFlight, timer, full, names }
@@ -33,6 +38,11 @@ export function createCallNotes({
 
   const fromCallDevice = (callId, userId, socketId) =>
     typeof socketId === 'string' && devices.get(callId)?.get(userId) === socketId;
+  /** While the notes are closing, the devices that were in the call then still count (the call may be over). */
+  const fromKnownDevice = (state, callId, userId, socketId) =>
+    state.closing
+      ? typeof socketId === 'string' && state.lastDevices.get(userId) === socketId
+      : fromCallDevice(callId, userId, socketId);
 
   async function nameOf(state, callId, userId) {
     if (!state.names.has(userId)) {
@@ -47,7 +57,7 @@ export function createCallNotes({
 
   const statePayload = (callId, state) => ({
     call_id: callId,
-    on: !!state?.on,
+    on: !!state?.on && !state.closing,
     by: state?.by ?? null,
     by_name: state ? state.names.get(state.by) || '' : '',
     since: state?.since ?? null,
@@ -89,6 +99,21 @@ export function createCallNotes({
     }, everyMs);
   }
 
+  /**
+   * The notes stop (switched off, or the call is over): everyone is told now; lines already on their
+   * way are still taken for `graceMs`, then the notes are handed over.
+   */
+  function close(callId) {
+    const state = calls.get(callId);
+    if (!state || state.closing) return;
+    state.on = false;
+    state.closing = true;
+    state.lastDevices = new Map(devices.get(callId) || []);
+    disarm(state.timer);
+    toCall(callId, 'call_notes_state', statePayload(callId, state));
+    state.graceTimer = arm(() => finish(callId), graceMs);
+  }
+
   /** The notes are over: one last summary, then handed over once. */
   async function finish(callId) {
     const state = calls.get(callId);
@@ -96,6 +121,7 @@ export function createCallNotes({
     calls.delete(callId);
     state.on = false;
     disarm(state.timer);
+    disarm(state.graceTimer);
     try {
       if (state.inFlight) await state.inFlight;
       if (!state.lines.length) return;
@@ -119,8 +145,9 @@ export function createCallNotes({
         if (!fromCallDevice(callId, userId, socketId)) return false;
         const current = calls.get(callId);
         if (on === true) {
-          if (!available()) return false;
-          if (current?.on) return true;
+          if (!available() || isPaused(callId)) return false;
+          if (current?.on && !current.closing) return true;
+          if (current) await finish(callId); // switched on again while the last set was closing
           const state = {
             on: true,
             by: userId,
@@ -132,6 +159,9 @@ export function createCallNotes({
             timer: null,
             full: false,
             names: new Map(),
+            closing: false,
+            lastDevices: new Map(),
+            graceTimer: null,
           };
           calls.set(callId, state);
           await nameOf(state, callId, userId);
@@ -140,10 +170,7 @@ export function createCallNotes({
           schedule(callId, state);
           return true;
         }
-        if (!current) return true;
-        current.on = false;
-        toCall(callId, 'call_notes_state', statePayload(callId, current));
-        await finish(callId);
+        close(callId);
         return true;
       } catch (e) {
         log('switch failed', e);
@@ -155,15 +182,16 @@ export function createCallNotes({
     async addLines({ callId, userId, socketId, lines }) {
       try {
         const state = calls.get(callId);
-        if (!state?.on || state.full || !fromCallDevice(callId, userId, socketId) || !Array.isArray(lines))
-          return false;
+        if (!state || state.full || !Array.isArray(lines)) return false;
+        if (!(state.on || state.closing) || (state.on && isPaused(callId))) return false;
+        if (!fromKnownDevice(state, callId, userId, socketId)) return false;
         const texts = lines
           .slice(0, MAX_LINES_PER_MESSAGE)
           .map((l) => (typeof l?.text === 'string' ? l.text.replace(/\s+/g, ' ').trim().slice(0, MAX_LINE_CHARS) : ''))
           .filter(Boolean);
         if (!texts.length) return false;
         const name = await nameOf(state, callId, userId);
-        if (calls.get(callId) !== state || !state.on) return false;
+        if (calls.get(callId) !== state || !(state.on || state.closing)) return false;
         for (const text of texts) {
           if (state.lines.length >= MAX_LINES_PER_CALL) {
             state.full = true;
@@ -199,6 +227,7 @@ export function createCallNotes({
       }
     },
 
+    close,
     finish,
   };
 }

@@ -35,13 +35,15 @@ export function CallNotesPanel() {
   if (!notes.panelOpen) return null;
   const n = notes.notes;
   const status = notes.on
-    ? notes.unsupported
-      ? 'Your browser cannot write down speech (use Chrome or Edge). Everyone else’s speech is still written down.'
-      : notes.problem
-        ? notes.problem
-        : notes.transcribing
-          ? 'Writing down what you say. Mute to pause.'
-          : 'You are muted: nothing you say is written down.'
+    ? notes.paused
+      ? 'Paused while breakout groups are open: nothing is written down until everyone is back.'
+      : notes.unsupported
+        ? 'Your browser cannot write down speech (use Chrome or Edge). Everyone else’s speech is still written down.'
+        : notes.problem
+          ? notes.problem
+          : notes.transcribing
+            ? 'Writing down what you say. Mute to pause.'
+            : 'You are muted: nothing you say is written down.'
     : 'Notes are off. The notes so far were posted in the conversation.';
   return (
     <aside className="ntpanel" aria-label="Call notes" data-testid="call-notes-panel">

@@ -9,6 +9,8 @@ export type CallNotesCtx = NotesState & {
   toggle: () => void;
   /** This browser is turning this person's speech into text right now. */
   transcribing: boolean;
+  /** Breakout groups are open: nothing is written down until everyone is back. */
+  paused: boolean;
   /** This browser cannot turn speech into text (Firefox). */
   unsupported: boolean;
   /** The browser's last problem with listening, if any. */

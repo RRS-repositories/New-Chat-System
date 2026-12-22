@@ -171,6 +171,7 @@ export function createCallService({
     graceTimers.delete(key);
   };
   function forget(callId) {
+    notes.close(callId); // before the devices go: lines still on their way are taken, then the notes are posted
     disarm(ringTimers.get(callId));
     ringTimers.delete(callId);
     for (const userId of devices.get(callId)?.keys() || []) clearGrace(callId, userId);
@@ -181,7 +182,6 @@ export function createCallService({
     board.forget(callId);
     starters.delete(callId);
     breakouts.forget(callId);
-    void notes.finish(callId); // the notes are posted; never waited for, never thrown
   }
 
   async function postCallMessage(call, content) {
@@ -291,6 +291,8 @@ export function createCallService({
     disarm,
     summariser: config.notes?.enabled === false ? null : summariser,
     everyMs: num(config.notes?.everyMs, 60_000),
+    graceMs: num(config.notes?.graceMs, 3000),
+    isPaused: (callId) => breakouts.isActive(callId),
     namesOf: async (callId) => new Map((await listParticipants(db, callId)).map((p) => [p.userId, p.userName])),
     onFinished: (record) => postCallNotes({ db, uploadsDir: config.uploadsDir, toChannel }, record),
   });
@@ -424,6 +426,7 @@ export function createCallService({
           call = await createCall(db, { channelId, initiatedBy: user.id, at: at() });
         }
         devices.set(call.id, (devices.get(call.id) || new Map()).set(user.id, socketId));
+        void notes.sync({ callId: call.id, userId: user.id, socketId }); // a call's notes state, on its new device
       } finally {
         const n = (pendingStarts.get(channelId) || 1) - 1;
         if (n > 0) pendingStarts.set(channelId, n);
@@ -486,6 +489,7 @@ export function createCallService({
         clearGrace(callId, user.id);
         if (!devices.has(callId)) devices.set(callId, new Map());
         devices.get(callId).set(user.id, socketId);
+        void notes.sync({ callId, userId: user.id, socketId }); // joined or re-joined (after a reconnect): where the notes are
         // Same guard as start: a socket that closed while we awaited gets the normal grace leave.
         if (!ownsSocket(user.id, socketId)) scheduleGrace(callId, user.id, socketId);
         if (call.status === 'ringing' && (already ? current.length : current.length + 1) >= 2) {

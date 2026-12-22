@@ -7,16 +7,14 @@ import { CallNotesContext } from './callNotesContext.ts';
 import { CallTranscriber } from '../services/callTranscriber.ts';
 import { initialNotes, notesReducer } from '../utils/callNotes.ts';
 
-/** After a reconnect the call is re-joined on the new connection first; catching up waits for that. */
-const RESYNC_AFTER_RECONNECT_MS = 2500;
-
 /**
  * Live call notes for this tab's call, kept apart from the call itself: whatever happens here, the
  * call's microphone, connections and sound are not touched. This person's speech is written down only
- * while the notes are on and they are not muted.
+ * while the notes are on, they are not muted and no breakout groups are open. After a reconnect the server
+ * sends the notes state to the re-joined device by itself.
  */
 export function CallNotesProvider({ socket, children }: { socket: Socket; children: ReactNode }) {
-  const { call, snapshot } = useCall();
+  const { call, snapshot, breakout } = useCall();
   const { user } = useChat();
   const toast = useToast();
   const [state, dispatch] = useReducer(notesReducer, initialNotes);
@@ -25,6 +23,10 @@ export function CallNotesProvider({ socket, children }: { socket: Socket; childr
   const callId = call.phase === 'in-call' ? call.callId : null;
   const callIdRef = useRef(callId);
   callIdRef.current = callId;
+  // Sentences still queued when the call ends are sent to the call they were said in (the server takes
+  // them for a few seconds before posting the notes).
+  const sendToRef = useRef<string | null>(null);
+  if (callId) sendToRef.current = callId;
 
   // A new call (or none): start from nothing and ask the server where the notes are.
   useEffect(() => {
@@ -38,24 +40,13 @@ export function CallNotesProvider({ socket, children }: { socket: Socket; childr
     const onState = (payload: any) => dispatch({ type: 'state', payload });
     const onLine = (payload: any) => dispatch({ type: 'line', payload });
     const onUpdate = (payload: any) => dispatch({ type: 'update', payload });
-    let resync: ReturnType<typeof setTimeout> | null = null;
-    const onConnect = () => {
-      if (resync) clearTimeout(resync);
-      resync = setTimeout(() => {
-        const id = callIdRef.current;
-        if (id) socket.emit('call_notes_sync', { call_id: id });
-      }, RESYNC_AFTER_RECONNECT_MS);
-    };
     socket.on('call_notes_state', onState);
     socket.on('call_notes_line', onLine);
     socket.on('call_notes_update', onUpdate);
-    socket.on('connect', onConnect);
     return () => {
-      if (resync) clearTimeout(resync);
       socket.off('call_notes_state', onState);
       socket.off('call_notes_line', onLine);
       socket.off('call_notes_update', onUpdate);
-      socket.off('connect', onConnect);
     };
   }, [socket]);
 
@@ -63,7 +54,7 @@ export function CallNotesProvider({ socket, children }: { socket: Socket; childr
     () =>
       new CallTranscriber(
         (lines) => {
-          const id = callIdRef.current;
+          const id = sendToRef.current;
           if (id) socket.emit('call_notes_lines', { call_id: id, lines });
         },
         { onProblem: setProblem },
@@ -71,7 +62,8 @@ export function CallNotesProvider({ socket, children }: { socket: Socket; childr
     [socket],
   );
   useEffect(() => () => transcriber.dispose(), [transcriber]);
-  const transcribing = state.on && !!callId && !snapshot.muted && transcriber.supported;
+  const paused = breakout.active;
+  const transcribing = state.on && !!callId && !snapshot.muted && !paused && transcriber.supported;
   useEffect(() => {
     transcriber.setActive(transcribing);
     if (transcribing) setProblem(null);
@@ -102,10 +94,11 @@ export function CallNotesProvider({ socket, children }: { socket: Socket; childr
       setPanelOpen,
       toggle,
       transcribing,
+      paused,
       unsupported: !transcriber.supported,
       problem,
     }),
-    [state, panelOpen, toggle, transcribing, transcriber, problem],
+    [state, panelOpen, toggle, transcribing, paused, transcriber, problem],
   );
   return <CallNotesContext.Provider value={value}>{children}</CallNotesContext.Provider>;
 }

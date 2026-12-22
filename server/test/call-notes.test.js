@@ -8,6 +8,7 @@ import { createCallNotes, MAX_LINES_PER_CALL, MAX_LINE_CHARS } from '../src/serv
 const tick = () => new Promise((r) => setImmediate(r));
 
 function setup({
+  paused = () => false,
   available = true,
   summary = async () => ({ summary: 'S', keyPoints: [], decisions: [], actions: [] }),
 } = {}) {
@@ -52,6 +53,8 @@ function setup({
       ]),
     onFinished: async (record) => finished.push(record),
     everyMs: 60_000,
+    graceMs: 3000,
+    isPaused: paused,
   });
   const runTimer = async () => {
     const live = timers.filter((t) => t.live);
@@ -200,12 +203,13 @@ test('sync sends the state, notes and the latest lines to the asking device only
 });
 
 test('switching off hands the notes over once, with a final summary', async () => {
-  const { notes, sent, finished, summarised, timers } = setup();
+  const { notes, sent, finished, summarised, timers, runTimer } = setup();
   await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: true });
   await notes.addLines({ callId: 'k1', userId: 2, socketId: 's2', lines: [{ text: 'send the pack' }] });
   assert.equal(await notes.set({ callId: 'k1', userId: 2, socketId: 's2', on: false }), true);
-  await tick();
   assert.equal(events(sent, 'call_notes_state').at(-1).payload.on, false);
+  assert.equal(finished.length, 0, 'waits for lines still on their way');
+  await runTimer();
   assert.equal(summarised.length, 1);
   assert.equal(finished.length, 1);
   assert.equal(finished[0].callId, 'k1');
@@ -284,4 +288,48 @@ test('a failing hand-over is logged and never thrown', async () => {
   await n.set({ callId: 'k1', userId: 1, socketId: 's1', on: true });
   await n.addLines({ callId: 'k1', userId: 1, socketId: 's1', lines: [{ text: 'a' }] });
   await assert.doesNotReject(n.finish('k1'));
+});
+
+test('lines still on their way after the notes stop are kept, then the notes are handed over', async () => {
+  const { notes, finished, runTimer } = setup();
+  await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: true });
+  await notes.addLines({ callId: 'k1', userId: 1, socketId: 's1', lines: [{ text: 'first' }] });
+  notes.close('k1'); // e.g. the call ended
+  assert.equal(
+    await notes.addLines({ callId: 'k1', userId: 2, socketId: 's2', lines: [{ text: 'last words' }] }),
+    true,
+  );
+  assert.equal(await notes.addLines({ callId: 'k1', userId: 2, socketId: 's9', lines: [{ text: 'x' }] }), false);
+  await runTimer();
+  assert.equal(finished.length, 1);
+  assert.deepEqual(
+    finished[0].lines.map((l) => l.text),
+    ['first', 'last words'],
+  );
+});
+
+test('switched on again while the last notes were closing: those are handed over, a new set starts', async () => {
+  const { notes, finished, sent } = setup();
+  await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: true });
+  await notes.addLines({ callId: 'k1', userId: 1, socketId: 's1', lines: [{ text: 'a' }] });
+  await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: false });
+  assert.equal(await notes.set({ callId: 'k1', userId: 2, socketId: 's2', on: true }), true);
+  assert.equal(finished.length, 1);
+  assert.equal(events(sent, 'call_notes_state').at(-1).payload.on, true);
+});
+
+test('while breakout groups are open nothing is written down, and notes cannot be switched on', async () => {
+  let groupsOpen = false;
+  const { notes, sent } = setup({ paused: () => groupsOpen });
+  await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: true });
+  groupsOpen = true;
+  assert.equal(
+    await notes.addLines({ callId: 'k1', userId: 2, socketId: 's2', lines: [{ text: 'group talk' }] }),
+    false,
+  );
+  assert.equal(events(sent, 'call_notes_line').length, 0);
+  await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: false });
+  assert.equal(await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: true }), false);
+  groupsOpen = false;
+  assert.equal(await notes.set({ callId: 'k1', userId: 1, socketId: 's1', on: true }), true);
 });

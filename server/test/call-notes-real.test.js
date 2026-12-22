@@ -41,7 +41,14 @@ const summariser = {
     };
   },
 };
-const config = { sessionSecret: secret, sessionAud: aud, corsOrigins: [], requireBeta: false, uploadsDir };
+const config = {
+  sessionSecret: secret,
+  sessionAud: aud,
+  corsOrigins: [],
+  requireBeta: false,
+  uploadsDir,
+  notes: { graceMs: 20 },
+};
 const calls = createCallService({ db, emit, notifier: {}, config, summariser });
 const app = createApp({ config, db, emit, calls });
 after(() => {
@@ -60,6 +67,15 @@ function connect(userId) {
   return socket;
 }
 const settle = () => new Promise((r) => setTimeout(r, 30));
+/** Waits for the notes to be posted (a final summary, a file and a few database writes). */
+async function waitFor(find, ms = 5000) {
+  const started = Date.now();
+  for (;;) {
+    const found = find();
+    if (found.length || Date.now() - started > ms) return found;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
 
 test('notes on in a real call: lines go round, and the end of the call posts the notes once', async () => {
   const channel = await createChannel(db, {
@@ -74,9 +90,13 @@ test('notes on in a real call: lines go round, and the end of the call posts the
   const meg = connect(1);
   const ann = connect(2);
 
+  // Joining (or re-joining after a reconnect) tells that device where the notes are.
+  const joinSync = events.find((e) => e.ev === 'call_notes_state' && e.to === 'socket' && e.id === 's2');
+  assert.equal(joinSync?.p.on, false);
+
   ann.emit('call_notes', { call_id: callId, on: true });
   await settle();
-  const state = events.find((e) => e.ev === 'call_notes_state');
+  const state = events.find((e) => e.ev === 'call_notes_state' && e.p.on);
   assert.equal(state.p.on, true);
   assert.equal(state.p.by, 2);
 
@@ -101,8 +121,10 @@ test('notes on in a real call: lines go round, and the end of the call posts the
   const mark = events.length;
   assert.equal((await post(`/calls/${callId}/leave`, 1)).status, 200);
   assert.equal((await post(`/calls/${callId}/leave`, 2)).status, 200);
+  const notesMessages = () => events.slice(mark).filter((e) => e.ev === 'new_message' && e.p.message.type === 'file');
+  await waitFor(notesMessages);
   await settle();
-  const posted = events.slice(mark).filter((e) => e.ev === 'new_message' && e.p.message.type === 'file');
+  const posted = notesMessages();
   assert.equal(posted.length, 1, 'one notes message');
   const message = posted[0].p.message;
   assert.equal(message.userId, 2);

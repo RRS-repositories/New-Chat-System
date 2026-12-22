@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CallTranscriber } from '../src/services/callTranscriber.ts';
-import type { Recognition } from '../src/services/dictation.ts';
+import { Dictation, type Recognition } from '../src/services/dictation.ts';
 
 class FakeRecognition implements Recognition {
   lang = '';
@@ -144,4 +144,28 @@ test('unsupported browser: supported is false and nothing throws', () => {
   assert.equal(tr.supported, false);
   assert.doesNotThrow(() => tr.setActive(true));
   tr.dispose();
+});
+
+test('voice typing in the message box comes first: notes listening steps aside, then carries on', () => {
+  const h = harness();
+  h.tr.setActive(true);
+  assert.equal(h.made[0].running, true);
+  // The composer starts voice typing (a foreground Dictation).
+  const composerRecs: FakeRecognition[] = [];
+  const composer = new Dictation(
+    { onText: () => {}, onListening: () => {}, onProblem: () => {} },
+    {
+      make: () => {
+        const r = new FakeRecognition();
+        composerRecs.push(r);
+        return r;
+      },
+    },
+  );
+  composer.start();
+  assert.equal(h.made[0].running, false, 'notes listening stopped for voice typing');
+  composer.stop();
+  assert.equal(h.made.length, 2, 'notes listening started again');
+  assert.equal(h.made[1].running, true);
+  h.tr.dispose();
 });
