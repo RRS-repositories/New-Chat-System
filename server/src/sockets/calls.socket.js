@@ -51,6 +51,10 @@ export function attachCallSignalling({ socket, user, calls }) {
     );
   });
 
+  later('call_notes', (who, p) => calls.setNotes?.({ ...who, on: p.on === true }));
+  later('call_notes_lines', (who, p) => calls.addNoteLines?.({ ...who, lines: p.lines }));
+  later('call_notes_sync', (who) => calls.syncNotes?.(who));
+
   socket.on('disconnect', () => {
     try {
       calls.onSocketDisconnect(socket.id, user.id);

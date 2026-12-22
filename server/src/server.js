@@ -10,6 +10,7 @@ import { attachSocket } from './sockets/index.js';
 import { createPresence } from './services/presence/registry.js';
 import { createNotifier } from './services/notifications/notifier.js';
 import { createCallService } from './services/calls/call.service.js';
+import { createSummariser } from './services/calls/notes.summariser.js';
 
 export function createHttpStack({ config, db, fetchImpl, sessionRecheckMs, webpush = null }) {
   const io = new Server({
@@ -42,6 +43,9 @@ export function createHttpStack({ config, db, fetchImpl, sessionRecheckMs, webpu
     notifier,
     config,
     socketsOfUser: (userId) => presence.socketsOf(userId),
+    summariser: config.notes
+      ? createSummariser({ url: config.notes.ollamaUrl, key: config.notes.ollamaKey, model: config.notes.model })
+      : null,
   });
   const app = createApp({ config, db, emit: sockets.emit, fetchImpl, presence, notifier, calls });
   const httpServer = createServer(app);
