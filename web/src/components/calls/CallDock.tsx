@@ -8,6 +8,7 @@ import {
   MicOff,
   MonitorOff,
   MonitorUp,
+  NotebookPen,
   PenTool,
   Smile,
   UserPlus,
@@ -35,6 +36,8 @@ type Props = {
   whiteboard?: { open: boolean; onToggle: () => void };
   recording?: { on: boolean; onToggle: () => void; allowed: boolean };
   breakout?: { open: boolean; onToggle: () => void };
+  /** Live call notes, for everyone in the call. Left out when they cannot be taken (no model): no button. */
+  notes?: { on: boolean; onToggle: () => void };
   /** Extra floating pieces that belong above the dock (the add-people menu, for one). */
   children?: ReactNode;
 };
@@ -153,6 +156,17 @@ export function CallDock(props: Props) {
           disabled={!ready || !recording || !recording.allowed}
           onClick={recording?.onToggle}
         />
+        {props.notes && (
+          <DockButton
+            label={props.notes.on ? 'Stop notes' : 'Take notes'}
+            icon={<NotebookPen size={21} />}
+            tone={props.notes.on ? 'lit' : ''}
+            testId="call-notes"
+            pressed={props.notes.on}
+            disabled={!ready}
+            onClick={props.notes.onToggle}
+          />
+        )}
         <DockButton
           label={handUp ? 'Lower hand' : 'Raise hand'}
           icon={<Hand size={21} />}

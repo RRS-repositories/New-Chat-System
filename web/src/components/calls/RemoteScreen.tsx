@@ -1,4 +1,4 @@
-import { ExternalLink, Maximize2, MonitorUp, Undo2 } from 'lucide-react';
+import { ExternalLink, Maximize2, Minimize, MonitorUp, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTrackStream } from '../../hooks/useTrackStream.ts';
 import type { TrackLike } from '../../services/callManager.ts';
@@ -35,6 +35,13 @@ type Props = {
   /** Whose screen it is; "You" when it is the viewer's own. */
   name: string;
   own?: boolean;
+  /** The call screen is filling the monitor. */
+  fullScreen?: boolean;
+  /**
+   * Fills the monitor with the whole call screen, so the controls and the people stay in view.
+   * Left out: the bare video fills the monitor.
+   */
+  onFullScreen?: () => void;
 };
 
 /**
@@ -45,7 +52,7 @@ type Props = {
 /** How long without a new frame counts as a stalled picture. */
 const STALL_MS = 4000;
 
-export function RemoteScreen({ track, name, own = false }: Props) {
+export function RemoteScreen({ track, name, own = false, fullScreen = false, onFullScreen }: Props) {
   const videoRef = useTrackStream<HTMLVideoElement>(track);
   const windowRef = useRef<Window | null>(null);
   const [inWindow, setInWindow] = useState(false);
@@ -93,14 +100,15 @@ export function RemoteScreen({ track, name, own = false }: Props) {
     };
   }, [track]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fullScreen = () => {
+  const toggleFullScreen = () => {
+    if (onFullScreen) return onFullScreen();
     void videoRef.current?.requestFullscreen?.().catch(() => {});
   };
 
   const openWindow = () => {
     const opened = window.open('', WINDOW_NAME, WINDOW_FEATURES);
     if (!opened) {
-      fullScreen(); // pop-ups blocked: full screen is the next best thing
+      toggleFullScreen(); // pop-ups blocked: full screen is the next best thing
       return;
     }
     windowRef.current = opened;
@@ -135,11 +143,11 @@ export function RemoteScreen({ track, name, own = false }: Props) {
             <button
               className="c-ic"
               data-testid="call-screen-full"
-              aria-label="Full screen"
-              title="Full screen"
-              onClick={fullScreen}
+              aria-label={fullScreen ? 'Exit full screen' : 'Full screen'}
+              title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen'}
+              onClick={toggleFullScreen}
             >
-              <Maximize2 size={16} />
+              {fullScreen ? <Minimize size={16} /> : <Maximize2 size={16} />}
             </button>
             {inWindow ? (
               <button
@@ -173,7 +181,7 @@ export function RemoteScreen({ track, name, own = false }: Props) {
           muted
           data-testid={own ? 'call-own-screen-stage' : 'call-remote-screen'}
           aria-label={own ? 'Your shared screen' : `${name}'s screen`}
-          onDoubleClick={own ? undefined : fullScreen}
+          onDoubleClick={own ? undefined : toggleFullScreen}
         />
         {stalled && (
           <div className="c-stall" role="status" data-testid="call-screen-stalled">

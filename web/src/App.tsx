@@ -5,6 +5,7 @@ import { CallScreen } from './components/calls/CallScreen.tsx';
 import { IncomingCallModal } from './components/calls/IncomingCallModal.tsx';
 import { ThemeSync } from './components/common/ThemeSync.tsx';
 import { paths } from './config/routes.ts';
+import { CallNotesProvider } from './context/CallNotesProvider.tsx';
 import { CallProvider } from './context/CallProvider.tsx';
 import { ChatProvider } from './context/ChatProvider.tsx';
 import { SignOutContext } from './context/SignOutContext.ts';
@@ -56,7 +57,9 @@ export function App({ api, socket, user, getToken, onSignOut, onAuthError }: Pro
           <ThemeSync />
           <CallProvider socket={socket} getToken={getToken}>
             <IncomingCallModal />
-            <CallScreen />
+            <CallNotesProvider socket={socket}>
+              <CallScreen />
+            </CallNotesProvider>
             <Routes>
               <Route path="/" element={<ChatPage />} />
               <Route path="/channels/:channelId" element={<ChatPage />} />

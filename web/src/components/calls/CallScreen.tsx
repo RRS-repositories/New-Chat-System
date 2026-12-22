@@ -1,19 +1,22 @@
 import { HangUp } from '../common/HangUp.tsx';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { GripVertical, LayoutGrid, Maximize2, Mic, MicOff, Minimize2, MonitorUp } from 'lucide-react';
+import { GripVertical, LayoutGrid, Maximize2, Mic, MicOff, Minimize2, MonitorUp, NotebookPen } from 'lucide-react';
 import { FEATURES } from '../../config/features.ts';
 import { useChat } from '../../context/chatContext.ts';
 import { useToast } from '../../context/ToastProvider.tsx';
 import { useCall } from '../../context/callContext.ts';
+import { useCallNotes } from '../../context/callNotesContext.ts';
 import { useAvatarSrc } from '../../hooks/useAvatarSrc.ts';
 import { callShortcut, withShortcut } from '../../utils/callShortcuts.ts';
 import { useCallClock } from '../../hooks/useCallClock.ts';
 import { useDraggablePill } from '../../hooks/useDraggablePill.ts';
 import { useSpeaking, type VoiceSource } from '../../hooks/useSpeaking.ts';
 import { initials } from '../../utils/format.ts';
+import { isFullScreen, toggleFullScreen } from '../../utils/fullScreen.ts';
 import { hueOf } from '../../utils/hue.ts';
 import { describeGroups, groupOf, roomOf } from '../../utils/breakout.ts';
 import { CallDock } from './CallDock.tsx';
+import { CallNotesPanel } from './CallNotesPanel.tsx';
 import { CallTile, type TilePerson } from './CallTile.tsx';
 import { JoinRequests } from './JoinRequests.tsx';
 import { OwnScreen } from './OwnScreen.tsx';
@@ -93,7 +96,17 @@ export function CallScreen() {
     removeParticipant,
     answerJoinRequest,
   } = useCall();
+  const notes = useCallNotes();
   const [minimised, setMinimised] = useState(false);
+  // Full screen fills the monitor with the whole call screen (shared screen, people, controls), not the bare video.
+  const screenRef = useRef<HTMLElement | null>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    const onChange = () => setFullScreen(isFullScreen(screenRef.current));
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const toggleCallFullScreen = useCallback(() => toggleFullScreen(screenRef.current), []);
   const pill = useDraggablePill(); // the minimised pill can be dragged anywhere
   const [adding, setAdding] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
@@ -322,6 +335,7 @@ export function CallScreen() {
               <span className="c-live" />
               <span>{calling ? 'Calling…' : clock || 'Connecting…'}</span>
               {recording && <span className="mini-rec"> · REC</span>}
+              {notes.on && <span className="mini-rec"> · NOTES</span>}
             </span>
           </span>
           <button
@@ -348,7 +362,12 @@ export function CallScreen() {
 
   return (
     <>
-      <section className="callov" aria-label="Voice call" data-testid="call-panel">
+      <section
+        ref={screenRef}
+        className={`callov${fullScreen ? ' is-full' : ''}`}
+        aria-label="Voice call"
+        data-testid="call-panel"
+      >
         <div className="c-top">
           <button
             className="c-ic"
@@ -373,6 +392,18 @@ export function CallScreen() {
                 <LayoutGrid size={12} />
                 {myGroup ? myGroup.name : 'Breakouts'}
               </span>
+            )}
+            {notes.on && (
+              <button
+                className="c-pill nt"
+                data-testid="call-notes-pill"
+                title={notes.panelOpen ? 'Hide the notes' : 'Show the notes'}
+                aria-pressed={notes.panelOpen}
+                onClick={() => notes.setPanelOpen(!notes.panelOpen)}
+              >
+                <NotebookPen size={12} />
+                NOTES
+              </button>
             )}
             {recording && (
               <span
@@ -425,7 +456,12 @@ export function CallScreen() {
             </div>
           ) : sharer ? (
             <div className="c-present">
-              <RemoteScreen track={sharer.screenTrack!} name={first(sharer.userName)} />
+              <RemoteScreen
+                track={sharer.screenTrack!}
+                name={first(sharer.userName)}
+                fullScreen={fullScreen}
+                onFullScreen={toggleCallFullScreen}
+              />
               <div className="c-strip">{tiles}</div>
             </div>
           ) : (
@@ -510,12 +546,14 @@ export function CallScreen() {
               ? { open: groupsOpen || breakout.active, onToggle: () => setGroupsOpen((open) => !open) }
               : undefined
           }
+          notes={notes.available ? { on: notes.on, onToggle: notes.toggle } : undefined}
           recording={
             FEATURES.recording
               ? { on: recording?.by === user.id, onToggle: toggleRecording, allowed: canRecord }
               : undefined
           }
         />
+        <CallNotesPanel />
         {groupsOpen && (
           <Suspense fallback={null}>
             <BreakoutPanel
